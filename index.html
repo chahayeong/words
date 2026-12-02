@@ -87,6 +87,30 @@
   .word { width: 100%; font-size: 58px; font-weight: 800; text-align: center;
     white-space: nowrap; overflow: hidden; line-height: 1.15; letter-spacing: .01em; }
   .word.wrap { white-space: normal; word-break: break-word; overflow: visible; }
+
+  /* ---- 문장 모드 ---- */
+  .deck .tag { display: inline-block; font-size: .85rem; font-weight: 700; color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 6px; padding: 1px 7px; margin-left: 8px; vertical-align: 4px; }
+  .sentence { width: 100%; font-size: 26px; line-height: 1.65; font-weight: 600; text-align: left; word-break: normal; }
+  .sentence .tok { border-radius: 6px; padding: 1px 1px; cursor: pointer; }
+  .sentence .tok:active { background: rgba(124,182,255,.18); }
+  .sentence .tok.sel { background: rgba(124,182,255,.28); color: var(--accent); }
+  .stage.sent .head { flex-basis: 55%; justify-content: safe center; overflow-y: auto; padding: 60px 40px 12px; }
+  .stage.sent .nav { width: 38px; height: calc((100% - 24px) * 0.55 - 64px); }
+  .stage.sent .pron { margin-top: 8px; }
+
+  /* 단어 뜻 팝업 (문장 모드) */
+  .pop { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; max-height: 55%; overflow-y: auto;
+    background: var(--surface2); border-top: 1px solid var(--line); border-radius: 20px 20px 0 0;
+    padding: 16px 20px 28px; box-shadow: 0 -10px 30px rgba(0,0,0,.55); }
+  .pop-head { display: flex; align-items: center; gap: 10px; }
+  .pop-word { flex: 1; min-width: 0; font-size: 2.2rem; font-weight: 800; word-break: break-word; }
+  .pop-close { width: 44px; height: 44px; font-size: 1.6rem; color: var(--sub); flex: 0 0 auto; }
+  .pop-ipa { font-size: 1.25rem; color: var(--sub); margin-top: 2px; min-height: 1.5em;
+    font-family: "Segoe UI", "Lucida Sans Unicode", "Arial Unicode MS", sans-serif; }
+  .pop-trans { font-size: 1.6rem; font-weight: 700; color: var(--accent); margin: 12px 0 10px; }
+  .pop .dict-row { font-size: 1.25rem; }
+  .pop .loading { color: var(--sub); font-size: 1.1rem; margin-top: 12px; }
   .pron { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 12px; min-height: 52px; }
   .ipa { font-size: 1.4rem; color: var(--sub); font-family: "Segoe UI", "Lucida Sans Unicode", "Arial Unicode MS", sans-serif; }
   .speak { width: 52px; height: 52px; border-radius: 50%; background: var(--surface2);
@@ -147,8 +171,8 @@
     <div class="title" id="menuTitle"></div>
   </header>
   <div class="list" id="menuBody">
-    <button class="mode-btn learn" id="goLearn"><div class="t">단어 외우기</div><div class="s" id="learnSub"></div></button>
-    <button class="mode-btn done" id="goDone"><div class="t">외운 단어</div><div class="s" id="doneSub"></div></button>
+    <button class="mode-btn learn" id="goLearn"><div class="t" id="learnT">단어 외우기</div><div class="s" id="learnSub"></div></button>
+    <button class="mode-btn done" id="goDone"><div class="t" id="doneT">외운 단어</div><div class="s" id="doneSub"></div></button>
   </div>
   <div class="msg hidden" id="menuMsg"></div>
 </section>
@@ -168,6 +192,7 @@
       </div>
       <div class="head">
         <div class="word" id="word"></div>
+        <div class="sentence hidden" id="sentence"></div>
         <div class="pron">
           <span class="ipa" id="ipa"></span>
           <button class="speak" id="speak" aria-label="발음 듣기">
@@ -202,6 +227,19 @@
     <div class="msg hidden" id="apiMsg" style="padding:12px"></div>
   </div>
 </section>
+
+<!-- 문장 속 단어 뜻 팝업 -->
+<div class="pop hidden" id="pop">
+  <div class="pop-head">
+    <div class="pop-word" id="popWord"></div>
+    <button class="speak" id="popSpeak" aria-label="발음 듣기">
+      <svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06A9 9 0 0 0 14 3.23z"/></svg>
+    </button>
+    <button class="pop-close" id="popClose" aria-label="닫기">✕</button>
+  </div>
+  <div class="pop-ipa" id="popIpa"></div>
+  <div id="popBody"></div>
+</div>
 
 <div class="toast hidden" id="toast"><span id="toastText"></span><button id="toastUndo">되돌리기</button></div>
 
@@ -295,8 +333,10 @@
     decks.forEach(d => {
       const b = document.createElement('button');
       b.className = 'deck';
-      b.innerHTML = '<div class="name"></div><div class="meta"><b>' + (d.total - d.remain) + '</b> / ' + d.total + '<small>외운 단어 / 전체</small></div>';
+      const unit = d.type === 2 ? '문장' : '단어';
+      b.innerHTML = '<div class="name"></div><div class="meta"><b>' + (d.total - d.remain) + '</b> / ' + d.total + '<small>외운 ' + unit + ' / 전체</small></div>';
       b.querySelector('.name').textContent = d.name;
+      if (d.type === 2) b.querySelector('.name').insertAdjacentHTML('beforeend', '<span class="tag">문장</span>');
       b.onclick = () => openDeck(d.name);
       list.appendChild(b);
     });
@@ -304,7 +344,11 @@
   $('refresh').onclick = loadDecks;
 
   /* ---------------- 단어장 메뉴 ---------------- */
-  const S = { deck: '', words: [], mem: new Set(), mode: 'learn', list: [], i: 0, open: false };
+  const S = { deck: '', type: 1, words: [], mem: new Set(), mode: 'learn', list: [], i: 0, open: false };
+  const isSent = () => S.type === 2;
+  const unitName = () => isSent() ? '문장' : '단어';
+  function looksLikeSentence(text) { return String(text).trim().split(/\s+/).length >= 4; }
+  function cardIsSent(w) { return isSent() || looksLikeSentence(w.w); }
 
   async function openDeck(name) {
     S.deck = name; S.words = []; S.mem = new Set();
@@ -316,11 +360,18 @@
     try {
       const res = await call('getWords', name);
       if (S.deck !== name) return;
-      S.words = res.words;
+      let type = Number(res.type) || 0, words = res.words;
+      // 서버가 옛 버전이라 A1의 1/2를 못 읽었으면 앱에서 직접 처리
+      if (!type && words.length && /^[12](\.0+)?$/.test(words[0].w)) {
+        type = Number(words[0].w.charAt(0));
+        words = words.slice(1);
+      }
+      // A1 표시가 없어도 대부분이 문장이면 문장장으로
+      if (!type) type = words.length && words.filter(w => looksLikeSentence(w.w)).length > words.length / 2 ? 2 : 1;
+      S.type = type;
+      S.words = words;
       S.mem = new Set(res.memorized);
       renderDeckMenu();
-      // 첫 몇 단어 뜻/발음 미리 불러오기
-      S.words.slice(0, 3).forEach(w => getInfo(w.w));
     } catch (e) {
       $('menuMsg').innerHTML = '불러오지 못했어요.<br>' + esc(e.message || e);
     }
@@ -328,7 +379,9 @@
   function isMem(w) { return S.mem.has(w.w.toLowerCase()); }
   function renderDeckMenu() {
     const done = S.words.filter(isMem).length;
-    $('learnSub').textContent = '남은 단어 ' + (S.words.length - done) + '개';
+    $('learnT').textContent = unitName() + ' 외우기';
+    $('doneT').textContent = '외운 ' + unitName();
+    $('learnSub').textContent = '남은 ' + unitName() + ' ' + (S.words.length - done) + '개';
     $('doneSub').textContent = done + '개';
     $('menuMsg').classList.add('hidden');
     $('menuBody').classList.remove('hidden');
@@ -341,11 +394,11 @@
     S.mode = mode;
     S.list = shuffle(S.words.filter(w => mode === 'done' ? isMem(w) : !isMem(w)));
     S.i = 0;
-    $('deckTitle').textContent = mode === 'done' ? '외운 단어' : S.deck;
+    $('deckTitle').textContent = mode === 'done' ? '외운 ' + unitName() : S.deck;
     showScreen('study');
     render();
   }
-  $('back').onclick = () => { hideToast(); showScreen('deckMenu'); renderDeckMenu(); };
+  $('back').onclick = () => { hideToast(); closePop(); showScreen('deckMenu'); renderDeckMenu(); };
 
   /* ---------------- 카드 ---------------- */
   function showMsg(html) {
@@ -357,10 +410,10 @@
 
   function render() {
     if (!S.list.length) {
-      if (S.mode === 'done') { showMsg('아직 외운 단어가 없어요.'); return; }
+      if (S.mode === 'done') { showMsg('아직 외운 ' + unitName() + (isSent() ? '이' : '가') + ' 없어요.'); return; }
       showMsg(S.words.length
-        ? '🎉 이 단어장의 단어를 모두 외웠어요!<br><button class="big-btn" id="resetBtn">외운 표시 모두 지우고 다시 보기</button>'
-        : '이 탭에는 단어가 없어요.');
+        ? '🎉 이 단어장을 모두 외웠어요!<br><button class="big-btn" id="resetBtn">외운 표시 모두 지우고 다시 보기</button>'
+        : '이 탭에는 ' + unitName() + (isSent() ? '이' : '가') + ' 없어요.');
       const r = $('resetBtn');
       if (r) r.onclick = async () => {
         showMsg('<div class="spinner"></div>초기화 중…');
@@ -376,8 +429,19 @@
     const w = S.list[S.i];
     setOpen(false);
     $('body').scrollTop = 0;
-    $('word').textContent = w.w;
-    fitWord();
+    closePop();
+    // 문장 탭이거나, 단어장이어도 4단어 이상이면 문장 카드로 표시
+    const sent = cardIsSent(w);
+    $('stage').classList.toggle('sent', sent);
+    $('word').classList.toggle('hidden', sent);
+    $('sentence').classList.toggle('hidden', !sent);
+    if (sent) {
+      buildSentence(w.w);
+      $('card').querySelector('.head').scrollTop = 0;
+    } else {
+      $('word').textContent = w.w;
+      fitWord();
+    }
     $('counter').textContent = (S.i + 1) + ' / ' + S.list.length;
     $('freq').textContent = '빈도 ' + w.f;
     $('freq').classList.toggle('hidden', !w.f);
@@ -410,7 +474,64 @@
       el.style.fontSize = '32px';
     }
   }
-  window.addEventListener('resize', () => { if (!$('study').classList.contains('hidden')) fitWord(); });
+  window.addEventListener('resize', () => { if (!$('study').classList.contains('hidden') && !$('stage').classList.contains('sent')) fitWord(); });
+
+  /* ---------------- 문장 모드: 단어마다 누를 수 있게 쪼개기 ---------------- */
+  function buildSentence(text) {
+    const el = $('sentence');
+    el.innerHTML = '';
+    const re = /[A-Za-z]+(?:['’\-][A-Za-z]+)*/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
+      const s = document.createElement('span');
+      s.className = 'tok';
+      s.textContent = m[0];
+      el.appendChild(s);
+      last = re.lastIndex;
+    }
+    if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  let popWordKey = '';
+  $('sentence').addEventListener('click', e => {
+    const t = e.target.closest('.tok');
+    if (!t) return;
+    e.stopPropagation();
+    if (suppressClick) return;
+    openPop(t);
+  });
+  function openPop(tokEl) {
+    document.querySelectorAll('.tok.sel').forEach(x => x.classList.remove('sel'));
+    tokEl.classList.add('sel');
+    // 소유격 's 는 떼고 찾기
+    const word = tokEl.textContent.replace(/['’]s$/i, '');
+    popWordKey = word.toLowerCase();
+    $('popWord').textContent = word;
+    $('popIpa').textContent = '';
+    $('popBody').innerHTML = '<div class="loading">뜻 찾는 중…</div>';
+    $('pop').classList.remove('hidden');
+    $('pop').scrollTop = 0;
+    getInfo(word).then(info => {
+      if (popWordKey !== word.toLowerCase()) return;
+      $('popIpa').textContent = info.ipa || '';
+      let html = '';
+      if (info.trans) html += '<div class="pop-trans">' + esc(info.trans) + '</div>';
+      (info.dict || []).forEach(x => {
+        html += '<div class="dict-row">' + (x.pos ? '<span class="pos">' + esc(x.pos) + '</span>' : '') + esc(x.terms.join(', ')) + '</div>';
+      });
+      $('popBody').innerHTML = html || '<div class="loading">뜻을 찾지 못했어요</div>';
+    });
+  }
+  function closePop() {
+    if ($('pop').classList.contains('hidden')) return false;
+    $('pop').classList.add('hidden');
+    popWordKey = '';
+    document.querySelectorAll('.tok.sel').forEach(x => x.classList.remove('sel'));
+    return true;
+  }
+  $('popClose').onclick = closePop;
+  $('popSpeak').onclick = () => { const w = $('popWord').textContent; if (w) speakWord(w); };
 
   function renderInfo(info) {
     $('ipa').textContent = info.ipa || '';
@@ -432,7 +553,11 @@
     $('hint').classList.toggle('hidden', open);
   }
   let suppressClick = false;
-  $('card').addEventListener('click', () => { if (!suppressClick) setOpen(!S.open); });
+  $('card').addEventListener('click', () => {
+    if (suppressClick) return;
+    if (closePop()) return; // 단어 뜻 팝업이 열려 있으면 닫기만
+    setOpen(!S.open);
+  });
 
   /* ---------------- 뜻 / 발음기호 / 음성 (브라우저에서 직접 가져옴) ---------------- */
   const POS_KO = {
@@ -451,9 +576,10 @@
 
   async function fetchInfo(word) {
     const info = { v: INFO_VER, ipa: '', audio: '', trans: '', dict: [] };
+    const isPhrase = /\s/.test(word.trim()) && word.trim().split(/\s+/).length > 3; // 문장은 사전(발음) 조회 생략
     const [tr, dic] = await Promise.allSettled([
       getJSON('https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ko&dt=t&dt=bd&dj=1&q=' + encodeURIComponent(word)),
-      getJSON('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word.toLowerCase()))
+      isPhrase ? Promise.reject() : getJSON('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word.toLowerCase()))
     ]);
     if (tr.status === 'fulfilled') {
       const j = tr.value;
@@ -521,16 +647,19 @@
     if (enVoice) u.voice = enVoice;
     speechSynthesis.speak(u);
   }
+  function speakWord(text) {
+    const a = audioEls[text.toLowerCase()];
+    if (a && a.readyState >= 3) {
+      a.currentTime = 0;
+      a.play().catch(() => tts(text));
+    } else {
+      tts(text); // 녹음 파일이 아직 준비 안 됐으면(또는 문장이면) 즉시 기계음성
+    }
+  }
   $('speak').addEventListener('click', e => {
     e.stopPropagation();
     const w = S.list[S.i]; if (!w) return;
-    const a = audioEls[w.w.toLowerCase()];
-    if (a && a.readyState >= 3) {
-      a.currentTime = 0;
-      a.play().catch(() => tts(w.w));
-    } else {
-      tts(w.w); // 녹음 파일이 아직 준비 안 됐으면 즉시 기계음성
-    }
+    if (cardIsSent(w)) tts(w.w); else speakWord(w.w);
   });
 
   /* ---------------- 외움 체크 ----------------
@@ -567,6 +696,7 @@
 
   /* ---------------- 이동 ---------------- */
   function go(dir) {
+    closePop();
     const ni = S.i + dir;
     if (ni < 0 || ni >= S.list.length) { snapBack(); return; }
     animate(dir, () => { S.i = ni; render(); });
